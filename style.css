@@ -203,8 +203,17 @@ em {
 }
 
 .music-toggle.is-paused {
-  color: var(--text-muted);
-  border-color: var(--border-soft);
+  color: var(--gold-bright);
+  border-color: var(--border-gold);
+}
+
+.music-toggle.is-waiting-gesture {
+  animation: subtlePulseRing 2s infinite ease-in-out;
+}
+
+@keyframes subtlePulseRing {
+  0%, 100% { box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35), 0 0 0 0 rgba(226, 182, 121, 0); }
+  50% { box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35), 0 0 0 5px rgba(226, 182, 121, 0.22); }
 }
 
 .eq-bars {

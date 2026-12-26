@@ -123,58 +123,93 @@
   });
 
   /* ------------------------------------------------------------------------
-     2. ARKA PLAN MÜZİĞİ: MÜSLÜM GÜRSES - NİLÜFER
+     2. ARKA PLAN MÜZİĞİ: MÜSLÜM GÜRSES - NİLÜFER (MAKSİMUM OTOMATİK BAŞLATMA)
      ------------------------------------------------------------------------ */
   const bgMusic = document.getElementById('bg-music');
   const musicToggleBtn = document.getElementById('music-toggle-btn');
   const musicToggleLabel = document.getElementById('music-toggle-label');
 
-  const TARGET_VOL = 0.52;
+  const TARGET_VOL = 0.55;
   let manuallyPaused = false;
+  let unlockedAudible = false;
   let fadeInterval = null;
+
+  const UNLOCK_EVENTS = [
+    'click',
+    'touchend',
+    'pointerup',
+    'touchstart',
+    'pointerdown',
+    'mousedown',
+    'keydown',
+    'scroll',
+    'wheel'
+  ];
+
+  function isAudiblyPlaying() {
+    return Boolean(bgMusic && !bgMusic.paused && !bgMusic.muted && bgMusic.volume > 0);
+  }
 
   function updateMusicUI() {
     if (!bgMusic || !musicToggleBtn || !musicToggleLabel) return;
-    const playing = !bgMusic.paused && !bgMusic.muted;
+    const playing = isAudiblyPlaying();
     musicToggleBtn.classList.toggle('is-paused', !playing);
+    musicToggleBtn.classList.toggle('is-waiting-gesture', !playing && !manuallyPaused);
     musicToggleBtn.setAttribute('aria-pressed', String(playing));
-    musicToggleLabel.textContent = playing ? 'Müslüm Gürses · Nilüfer' : 'Nilüfer’i Çal';
+
+    if (playing) {
+      musicToggleLabel.textContent = 'Müslüm Gürses · Nilüfer';
+    } else if (manuallyPaused) {
+      musicToggleLabel.textContent = 'Nilüfer’i Çal';
+    } else {
+      musicToggleLabel.textContent = 'Ses için ekrana dokun';
+    }
   }
 
   function gentleFadeIn(target = TARGET_VOL) {
     if (!bgMusic) return;
     if (fadeInterval) clearInterval(fadeInterval);
-    let current = Math.min(bgMusic.volume || 0.08, target);
+    let current = Math.min(Math.max(bgMusic.volume || 0.12, 0.12), target);
     bgMusic.volume = current;
     fadeInterval = setInterval(() => {
-      if (bgMusic.paused) {
+      if (bgMusic.paused || bgMusic.muted) {
         clearInterval(fadeInterval);
         return;
       }
-      current = Math.min(target, current + 0.045);
+      current = Math.min(target, current + 0.05);
       bgMusic.volume = current;
       if (current >= target) {
         clearInterval(fadeInterval);
       }
-    }, 95);
+    }, 80);
   }
 
-  function removeFirstTouchHooks() {
-    document.removeEventListener('pointerdown', handleFirstGesture);
-    document.removeEventListener('touchstart', handleFirstGesture);
-    document.removeEventListener('keydown', handleFirstGesture);
+  function detachUnlockListeners() {
+    UNLOCK_EVENTS.forEach((evt) => {
+      window.removeEventListener(evt, handleAnyInteraction, true);
+    });
   }
 
-  function attemptPlayMusic() {
-    if (!bgMusic || manuallyPaused || !bgMusic.paused) return;
-    bgMusic.volume = 0.08;
+  function attachUnlockListeners() {
+    UNLOCK_EVENTS.forEach((evt) => {
+      window.addEventListener(evt, handleAnyInteraction, { capture: true, passive: true });
+    });
+  }
+
+  function tryAudibleAutoplay() {
+    if (!bgMusic || manuallyPaused || unlockedAudible) return;
+
+    bgMusic.muted = false;
+    bgMusic.volume = 0.16;
+
     const promise = bgMusic.play();
     if (promise && typeof promise.then === 'function') {
       promise
         .then(() => {
+          unlockedAudible = true;
+          detachUnlockListeners();
           gentleFadeIn(TARGET_VOL);
           updateMusicUI();
-          removeFirstTouchHooks();
         })
         .catch(() => {
           updateMusicUI();
@@ -182,30 +217,53 @@
     }
   }
 
-  function handleFirstGesture(e) {
-    if (musicToggleBtn && musicToggleBtn.contains(e.target)) return;
-    attemptPlayMusic();
+  function handleAnyInteraction(e) {
+    if (manuallyPaused || unlockedAudible) return;
+    if (musicToggleBtn && e && e.target && musicToggleBtn.contains(e.target)) return;
+    tryAudibleAutoplay();
   }
 
   if (bgMusic) {
     bgMusic.addEventListener('play', updateMusicUI);
     bgMusic.addEventListener('pause', updateMusicUI);
+    bgMusic.addEventListener('volumechange', updateMusicUI);
 
-    document.addEventListener('pointerdown', handleFirstGesture, { passive: true });
-    document.addEventListener('touchstart', handleFirstGesture, { passive: true });
-    document.addEventListener('keydown', handleFirstGesture);
+    // Sayfa açılır açılmaz ve ses verisi hazır olur olmaz doğrudan sesli başlatmayı dene
+    attachUnlockListeners();
+    tryAudibleAutoplay();
 
-    attemptPlayMusic();
+    bgMusic.addEventListener('canplay', () => {
+      if (!unlockedAudible && !manuallyPaused) {
+        tryAudibleAutoplay();
+      }
+    }, { once: true });
+
+    window.addEventListener('pageshow', () => {
+      if (!unlockedAudible && !manuallyPaused) {
+        tryAudibleAutoplay();
+      }
+    });
+
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden && !unlockedAudible && !manuallyPaused) {
+        tryAudibleAutoplay();
+      }
+    });
   }
 
   if (musicToggleBtn && bgMusic) {
     musicToggleBtn.addEventListener('click', (e) => {
       e.stopPropagation();
-      if (bgMusic.paused) {
+      if (!isAudiblyPlaying()) {
         manuallyPaused = false;
-        removeFirstTouchHooks();
+        unlockedAudible = true;
+        detachUnlockListeners();
+        bgMusic.muted = false;
         bgMusic.volume = TARGET_VOL;
-        bgMusic.play().then(updateMusicUI).catch(updateMusicUI);
+        bgMusic.play().then(updateMusicUI).catch(() => {
+          unlockedAudible = false;
+          updateMusicUI();
+        });
       } else {
         manuallyPaused = true;
         if (fadeInterval) clearInterval(fadeInterval);
